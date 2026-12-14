@@ -58,6 +58,7 @@ public class SecurityConfig {
                                 "/api/health",
                                 "/api/services",
                                 "/api/services/*",
+                                "/api/practice/services/*/summary",
                                 "/api/auth/csrf",
                                 "/api/auth/me")
                         .permitAll()
