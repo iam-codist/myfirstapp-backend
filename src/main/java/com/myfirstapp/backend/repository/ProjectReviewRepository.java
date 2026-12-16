@@ -2,6 +2,7 @@ package com.myfirstapp.backend.repository;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.ArrayList;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -13,7 +14,7 @@ public class ProjectReviewRepository {
         this.jdbc = jdbc;
     }
 
-    public record Team(String team, String project, int members, long id) {}
+    public record Team(String team, String project, int members, long id, String status) {}
     public record Contributor(String name, String department) {}
     public record Deck(String team, String project, String domain, String description,
                        List<Contributor> contributors) {}
@@ -21,17 +22,19 @@ public class ProjectReviewRepository {
                            Contributor contributor) {}
     public record Result(String name, String team, String project, int score) {}
     public record Student(long id, String name, String team, String project,
-                          boolean saved, boolean pending, boolean published, boolean sheetPending) {}
-    public record PendingScore(long studentId, String registerNumber, String marks, long revision) {}
+                          boolean saved, boolean pending, boolean published, boolean presentationStarted) {}
 
     public List<Team> findTeams() {
         return jdbc.sql("""
-                SELECT team_name, project_title, count(*) AS members, min(id)
+                SELECT team_name, project_title, count(*) AS members, min(id),
+                    CASE WHEN bool_and(draft_score IS NOT NULL) THEN 'reviewed'
+                         WHEN bool_or(presentation_started_at IS NOT NULL OR draft_score IS NOT NULL) THEN 'ongoing'
+                         ELSE 'pending' END
                 FROM project_review_students
                 GROUP BY team_name, project_title
                 ORDER BY team_name, project_title
                 """).query((row, index) -> new Team(
-                row.getString(1), row.getString(2), row.getInt(3), row.getLong(4))).list();
+                row.getString(1), row.getString(2), row.getInt(3), row.getLong(4), row.getString(5))).list();
     }
 
     public Optional<Deck> findDeck(long id) {
@@ -66,7 +69,7 @@ public class ProjectReviewRepository {
         return jdbc.sql("""
                 SELECT id, student_name, team_name, project_title,
                     draft_score IS NOT NULL, draft_score IS DISTINCT FROM published_score,
-                    published_score IS NOT NULL, review_revision > sheet_revision
+                    published_score IS NOT NULL, presentation_started_at IS NOT NULL
                 FROM project_review_students ORDER BY team_name, project_title, student_name, id
                 """).query((row, index) -> new Student(row.getLong(1), row.getString(2), row.getString(3),
                 row.getString(4), row.getBoolean(5), row.getBoolean(6), row.getBoolean(7), row.getBoolean(8))).list();
@@ -83,32 +86,46 @@ public class ProjectReviewRepository {
     public boolean saveScore(long id, List<Integer> marks, int total) {
         return jdbc.sql("""
                 UPDATE project_review_students
-                SET draft_score = :score, draft_marks = CAST(:marks AS jsonb),
-                    review_revision = review_revision + 1
+                SET draft_score = :score, draft_marks = CAST(:marks AS jsonb)
                 WHERE id = :id
                 """)
                 .param("score", total).param("marks", marks.toString()).param("id", id).update() == 1;
     }
 
-    public boolean tryAcquireSheetSyncLock() {
-        return jdbc.sql("SELECT pg_try_advisory_xact_lock(87813, 1004)").query(Boolean.class).single();
-    }
-
-    public List<PendingScore> findPendingSheetScores() {
-        return jdbc.sql("""
-                SELECT id, sheet_register_number, draft_marks, review_revision
-                FROM project_review_students
-                WHERE draft_marks IS NOT NULL AND review_revision > sheet_revision
-                ORDER BY id
-                """).query((row, index) -> new PendingScore(
-                row.getLong(1), row.getString(2), row.getString(3), row.getLong(4))).list();
-    }
-
-    public void markSheetSynced(long id, long revision) {
+    public void startPresentation(long id) {
         jdbc.sql("""
-                UPDATE project_review_students SET sheet_revision = :revision
-                WHERE id = :id AND review_revision = :revision
-                """).param("id", id).param("revision", revision).update();
+                UPDATE project_review_students member
+                SET presentation_started_at = CURRENT_TIMESTAMP
+                FROM project_review_students anchor
+                WHERE anchor.id = :id
+                  AND (member.team_name, member.project_title) = (anchor.team_name, anchor.project_title)
+                  AND member.presentation_started_at IS NULL
+                  AND EXISTS (
+                      SELECT 1 FROM project_review_students waiting
+                      WHERE (waiting.team_name, waiting.project_title) = (anchor.team_name, anchor.project_title)
+                        AND waiting.draft_score IS NULL
+                  )
+                """).param("id", id).update();
+    }
+
+    public List<List<String>> findReportRows() {
+        return jdbc.sql("""
+                SELECT sheet_register_number, student_name, team_name, project_title,
+                    CASE WHEN bool_and(draft_score IS NOT NULL) OVER team THEN 'Reviewed'
+                         WHEN bool_or(presentation_started_at IS NOT NULL OR draft_score IS NOT NULL) OVER team
+                         THEN 'Ongoing Presentation' ELSE 'Pending' END,
+                    draft_marks ->> 0, draft_marks ->> 1, draft_marks ->> 2,
+                    draft_marks ->> 3, draft_marks ->> 4, draft_marks ->> 5, draft_marks ->> 6,
+                    draft_score, CASE WHEN published_score IS NULL THEN 'Private' ELSE 'Published' END,
+                    published_score
+                FROM project_review_students
+                WINDOW team AS (PARTITION BY team_name, project_title)
+                ORDER BY team_name, project_title, student_name, id
+                """).query((row, index) -> {
+                    List<String> values = new ArrayList<>(15);
+                    for (int column = 1; column <= 15; column++) values.add(row.getString(column));
+                    return values;
+                }).list();
     }
 
     public int publish() {

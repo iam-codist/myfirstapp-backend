@@ -31,7 +31,24 @@ class ProjectReviewControllerTest {
                         new ProjectReviewController.Marks(List.of()))).getStatusCode());
         assertEquals(HttpStatus.UNAUTHORIZED,
                 assertThrows(ResponseStatusException.class, () -> controller.publish("expired")).getStatusCode());
+        assertEquals(HttpStatus.UNAUTHORIZED,
+                assertThrows(ResponseStatusException.class, () -> controller.export("expired")).getStatusCode());
+        assertEquals(HttpStatus.UNAUTHORIZED,
+                assertThrows(ResponseStatusException.class, () -> controller.startPresentation("expired", 1)).getStatusCode());
         verifyNoInteractions(repository);
+    }
+
+    @Test
+    void exportNeutralizesSpreadsheetFormulasAndDoesNotPublish() {
+        when(sessions.findSessionExpiry("judge")).thenReturn(Optional.of(Instant.now().plusSeconds(60)));
+        when(repository.findReportRows()).thenReturn(List.of(List.of("441", "=1+1", "Team \"One\"", "Project")));
+
+        var response = controller.export("judge");
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        assertEquals("no-store", response.getHeaders().getCacheControl());
+        assertTrue(response.getBody().contains("\"441\",\"'=1+1\",\"Team \"\"One\"\"\",\"Project\""));
+        verify(repository, never()).publish();
     }
 
     @Test

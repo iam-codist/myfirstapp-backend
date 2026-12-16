@@ -7,6 +7,9 @@ import java.math.BigDecimal;
 import java.util.List;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -58,6 +61,25 @@ public class ProjectReviewController {
 
     public record Marks(List<BigDecimal> marks) {}
     public record Published(int count) {}
+
+    @PostMapping("/judge/presentations/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void startPresentation(@CookieValue(name = "myfirstapp_admin", required = false) String token,
+                                  @PathVariable long id) {
+        requireJudge(token);
+        reviews.startPresentation(id);
+    }
+
+    @GetMapping("/judge/export")
+    public ResponseEntity<String> export(@CookieValue(name = "myfirstapp_admin", required = false) String token) {
+        requireJudge(token);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename("ST04-project-review.csv").build().toString())
+                .contentType(MediaType.parseMediaType("text/csv;charset=UTF-8"))
+                .body(service.exportCsv());
+    }
 
     @PostMapping("/judge/students/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)

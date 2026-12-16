@@ -64,12 +64,14 @@ public class SecurityConfig {
                                 "/api/project-review/teams",
                                 "/api/project-review/teams/*",
                                 "/api/project-review/results",
-                                "/api/project-review/judge")
+                                "/api/project-review/judge",
+                                "/api/project-review/judge/export")
                         .permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login",
                                 "/api/project-review/judge/roster",
                                 "/api/project-review/judge/students/*",
-                                "/api/project-review/judge/publish").permitAll()
+                                "/api/project-review/judge/publish",
+                                "/api/project-review/judge/presentations/*").permitAll()
                         .anyRequest().denyAll())
                 .build();
     }

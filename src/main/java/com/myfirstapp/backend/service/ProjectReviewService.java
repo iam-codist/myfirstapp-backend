@@ -4,6 +4,7 @@ import com.myfirstapp.backend.repository.ProjectReviewRepository;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +20,24 @@ public class ProjectReviewService {
     }
 
     public record RosterEntry(String name, String team, String project) {}
+
+    public String exportCsv() {
+        var report = new StringBuilder("\uFEFFRegister number,Student name,Team,Project,Team status,"
+                + "Workflow / 20,Frontend / 16,Backend / 16,Database / 12,Testing / 12,"
+                + "Deployment / 12,Viva / 12,Total / 100,Leaderboard status,Published total / 100\r\n");
+        for (List<String> row : reviews.findReportRows()) {
+            report.append(row.stream().map(ProjectReviewService::csvCell).collect(Collectors.joining(",")))
+                    .append("\r\n");
+        }
+        return report.toString();
+    }
+
+    private static String csvCell(String value) {
+        if (value == null) return "";
+        String leading = value.stripLeading();
+        if (!leading.isEmpty() && "=+-@".indexOf(leading.charAt(0)) >= 0) value = "'" + value;
+        return "\"" + value.replace("\"", "\"\"") + "\"";
+    }
 
     @Transactional
     public void importRoster(List<RosterEntry> entries) {
