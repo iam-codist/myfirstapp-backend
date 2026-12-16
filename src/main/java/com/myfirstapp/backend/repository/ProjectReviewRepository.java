@@ -21,7 +21,8 @@ public class ProjectReviewRepository {
                            Contributor contributor) {}
     public record Result(String name, String team, String project, int score) {}
     public record Student(long id, String name, String team, String project,
-                          boolean saved, boolean pending, boolean published) {}
+                          boolean saved, boolean pending, boolean published, boolean sheetPending) {}
+    public record PendingScore(long studentId, String registerNumber, String marks, long revision) {}
 
     public List<Team> findTeams() {
         return jdbc.sql("""
@@ -65,10 +66,10 @@ public class ProjectReviewRepository {
         return jdbc.sql("""
                 SELECT id, student_name, team_name, project_title,
                     draft_score IS NOT NULL, draft_score IS DISTINCT FROM published_score,
-                    published_score IS NOT NULL
+                    published_score IS NOT NULL, review_revision > sheet_revision
                 FROM project_review_students ORDER BY team_name, project_title, student_name, id
                 """).query((row, index) -> new Student(row.getLong(1), row.getString(2), row.getString(3),
-                row.getString(4), row.getBoolean(5), row.getBoolean(6), row.getBoolean(7))).list();
+                row.getString(4), row.getBoolean(5), row.getBoolean(6), row.getBoolean(7), row.getBoolean(8))).list();
     }
 
     public void addStudent(String name, String team, String project) {
@@ -80,8 +81,34 @@ public class ProjectReviewRepository {
     }
 
     public boolean saveScore(long id, List<Integer> marks, int total) {
-        return jdbc.sql("UPDATE project_review_students SET draft_score = :score, draft_marks = CAST(:marks AS jsonb) WHERE id = :id")
+        return jdbc.sql("""
+                UPDATE project_review_students
+                SET draft_score = :score, draft_marks = CAST(:marks AS jsonb),
+                    review_revision = review_revision + 1
+                WHERE id = :id
+                """)
                 .param("score", total).param("marks", marks.toString()).param("id", id).update() == 1;
+    }
+
+    public boolean tryAcquireSheetSyncLock() {
+        return jdbc.sql("SELECT pg_try_advisory_xact_lock(87813, 1004)").query(Boolean.class).single();
+    }
+
+    public List<PendingScore> findPendingSheetScores() {
+        return jdbc.sql("""
+                SELECT id, sheet_register_number, draft_marks, review_revision
+                FROM project_review_students
+                WHERE draft_marks IS NOT NULL AND review_revision > sheet_revision
+                ORDER BY id
+                """).query((row, index) -> new PendingScore(
+                row.getLong(1), row.getString(2), row.getString(3), row.getLong(4))).list();
+    }
+
+    public void markSheetSynced(long id, long revision) {
+        jdbc.sql("""
+                UPDATE project_review_students SET sheet_revision = :revision
+                WHERE id = :id AND review_revision = :revision
+                """).param("id", id).param("revision", revision).update();
     }
 
     public int publish() {
