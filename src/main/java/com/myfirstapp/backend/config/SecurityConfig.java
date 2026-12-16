@@ -60,9 +60,16 @@ public class SecurityConfig {
                                 "/api/services/*",
                                 "/api/practice/services/*/summary",
                                 "/api/auth/csrf",
-                                "/api/auth/me")
+                                "/api/auth/me",
+                                "/api/project-review/teams",
+                                "/api/project-review/teams/*",
+                                "/api/project-review/results",
+                                "/api/project-review/judge")
                         .permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/login",
+                                "/api/project-review/judge/roster",
+                                "/api/project-review/judge/students/*",
+                                "/api/project-review/judge/publish").permitAll()
                         .anyRequest().denyAll())
                 .build();
     }
